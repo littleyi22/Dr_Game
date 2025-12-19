@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>閃電博士的虛擬實驗室 (豪華版)</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&family=Noto+Sans+TC:wght@400;700&display=swap');
+
+        :root {
+            --primary: #4A90E2;
+            --accent: #F5A623;
+            --danger: #E02020;
+            --success: #7ED321;
+            --bg: #F0F4F8;
+        }
+
+        * { box-sizing: border-box; touch-action: none; user-select: none; }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg);
+            font-family: 'Noto Sans TC', sans-serif;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            height: 100%;
+            max-height: 900px;
+            /* 預設背景，若有 bg.png 會被覆蓋 */
+            background: linear-gradient(180deg, #E3F2FD 0%, #BBDEFB 100%);
+            box-shadow: 0 0 20px rgba(0,0,0,0.1);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* UI Layers */
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+            z-index: 10;
+        }
+
+        /* Top HUD */
+        .hud-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .score-board {
+            background: rgba(255, 255, 255, 0.9);
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-weight: bold;
+            color: var(--primary);
+            box-shadow: 0 4px 0 rgba(0,0,0,0.1);
+            border: 2px solid var(--primary);
+        }
+
+        /* Bottom Controls */
+        .controls {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            margin-bottom: 20px;
+            pointer-events: auto;
+        }
+
+        .btn {
+            background: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 15px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            color: #555;
+            box-shadow: 0 6px 0 #ccc;
+            transition: transform 0.1s, box-shadow 0.1s;
+            cursor: pointer;
+            flex: 1;
+            text-align: center;
+        }
+
+        .btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #ccc;
+        }
+
+        .btn-yes { background: #FFF9C4; color: #F57F17; border: 2px solid #F57F17; }
+        .btn-no { background: #FFCDD2; color: #C62828; border: 2px solid #C62828; }
+        .btn-start { background: var(--accent); color: white; box-shadow: 0 6px 0 #D38E1B; font-size: 1.5rem; width: 100%; }
+
+        /* Screens */
+        .screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(255,255,255,0.95);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 20;
+            padding: 40px;
+            text-align: center;
+            pointer-events: auto;
+            transition: opacity 0.3s;
+        }
+
+        .hidden { opacity: 0; pointer-events: none; }
+
+        h1 { color: var(--primary); margin-bottom: 10px; font-family: 'Fredoka', sans-serif; font-size: 2.5rem; text-shadow: 2px 2px 0 #BFDCF7; }
+        p { color: #666; line-height: 1.6; font-size: 1.1rem; }
+        
+        .badge {
+            width: 150px;
+            height: 150px;
+            background: gold;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 4rem;
+            margin: 20px;
+            box-shadow: 0 0 30px rgba(255, 215, 0, 0.6);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+
+        canvas { width: 100%; height: 100%; display: block; }
+        
+        #toast {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.8);
+            color: white;
+            padding: 15px 30px;
+            border-radius: 30px;
+            font-size: 1.2rem;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s;
+            z-index: 30;
+            text-align: center;
+            white-space: nowrap;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- HUD -->
+    <div class="ui-layer" id="gameUI" style="display:none;">
+        <div class="hud-top">
+            <div class="score-board">圖鑑收集: <span id="scoreVal">0</span>/6</div>
+            <div class="score-board" style="background:#FFF;">⚡ 實驗中</div>
+        </div>
+        <div class="controls">
+            <button class="btn btn-yes" onclick="game.checkAnswer(true)">💡 會導電</button>
+            <button class="btn btn-no" onclick="game.checkAnswer(false)">🚫 不會導電</button>
+        </div>
+    </div>
+
+    <!-- Start Screen -->
+    <div class="screen" id="startScreen">
+        <h1>閃電博士的<br>緊急任務</h1>
+        <p>新來的科學訓練家！<br>幫我找出哪些「水溶液精靈」擁有電電能量吧！<br><br><b>操作說明：</b><br>拖曳紅黑探針放入燒杯，<br>觀察燈泡是否發亮。</p>
+        <button class="btn btn-start" onclick="game.start()">⚡ 接受任務</button>
+    </div>
+
+    <!-- End Screen -->
+    <div class="screen hidden" id="endScreen">
+        <div class="badge">🏆</div>
+        <h1>恭喜晉升<br>導電大師！</h1>
+        <p>你已經解開了所有精靈的導電之謎！<br>保持你的好奇心，繼續探索科學世界吧！</p>
+        <button class="btn btn-start" onclick="location.reload()">🔄 再次挑戰</button>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast"></div>
+</div>
+
+<script>
+window.onerror = function(msg, url, line) {
+    alert("遊戲發生錯誤:\n" + msg + "\nLine: " + line);
+};
+
+// --- Game Data with Image Filenames ---
+const LEVELS = [
+    { id: 'sugar', name: "甜甜姆", type: "糖水", conductive: false, color: "#FFCDD2", face: "^ 3 ^", img: "sugar.png" },
+    { id: 'salt', name: "鹹鹹怪", type: "食鹽水", conductive: true, color: "#B3E5FC", face: "> 皿 <", img: "salt.png" },
+    { id: 'vinegar', name: "酸酸子", type: "白醋", conductive: true, color: "#FFF9C4", face: "> ω <", img: "vinegar.png" },
+    { id: 'soda', name: "泡泡龍", type: "汽水", conductive: true, color: "#D7CCC8", face: "O A O", img: "soda.png" },
+    { id: 'baking', name: "蘇打粉粉", type: "小蘇打水", conductive: true, color: "#F0F4C3", face: "- u -", img: "baking.png" },
+    { id: 'lime', name: "石灰君", type: "石灰水", conductive: true, color: "#CFD8DC", face: "O _ O", img: "lime.png" }
+];
+
+class Game {
+    constructor() {
+        this.canvas = document.getElementById('gameCanvas');
+        this.ctx = this.canvas.getContext('2d');
+        this.width = this.canvas.width;
+        this.height = this.canvas.height;
+        
+        // State
+        this.state = 'START';
+        this.levelIndex = 0;
+        this.shuffledLevels = [];
+        this.currentLevel = null;
+        
+        // Physics & Entities
+        this.probes = [
+            { id: 0, x: 0, y: 0, baseX: 0, baseY: 0, dragging: false, color: '#E53935' },
+            { id: 1, x: 0, y: 0, baseX: 0, baseY: 0, dragging: false, color: '#333333' }
+        ];
+        this.beaker = { x: 0, y: 0, w: 0, h: 0 };
+        this.bulbOn = false;
+        this.shortCircuit = false;
+        
+        // Assets Management
+        this.images = {};
+        this.bgImage = new Image();
+        this.bgImage.src = 'assets/img/bg.png'; // Try to load background
+        this.preloadAssets();
+
+        // Setup
+        this.resize();
+        window.addEventListener('resize', () => this.resize());
+        this.bindInput();
+        
+        // Loop
+        this.lastTime = 0;
+        this.animate = this.animate.bind(this);
+        requestAnimationFrame(this.animate);
+    }
+
+    preloadAssets() {
+        LEVELS.forEach(level => {
+            const img = new Image();
+            img.src = `assets/img/${level.img}`;
+            this.images[level.id] = img;
+        });
+    }
+
+    resize() {
+        const container = document.getElementById('game-container');
+        this.canvas.width = container.clientWidth;
+        this.canvas.height = container.clientHeight;
+        this.width = this.canvas.width;
+        this.height = this.canvas.height;
+        this.initLayout();
+    }
+
+    initLayout() {
+        this.beaker = {
+            x: this.width * 0.25,
+            y: this.height * 0.3,
+            w: this.width * 0.5,
+            h: this.height * 0.35
+        };
+        const deviceY = this.height * 0.75;
+        this.probes[0].baseX = this.width * 0.35;
+        this.probes[0].baseY = deviceY;
+        this.probes[1].baseX = this.width * 0.65;
+        this.probes[1].baseY = deviceY;
+        
+        if(this.state === 'START') {
+            this.probes.forEach(p => {
+                p.x = p.baseX;
+                p.y = p.baseY - 50;
+            });
+        }
+    }
+
+    start() {
+        this.shuffledLevels = [...LEVELS].sort(() => Math.random() - 0.5);
+        this.levelIndex = 0;
+        this.loadLevel();
+        
+        document.getElementById('startScreen').classList.add('hidden');
+        document.getElementById('gameUI').style.display = 'flex';
+        this.state = 'PLAY';
+    }
+
+    loadLevel() {
+        if (this.levelIndex >= this.shuffledLevels.length) {
+            this.gameWin();
+            return;
+        }
+        this.currentLevel = this.shuffledLevels[this.levelIndex];
+        this.resetProbes();
+        document.getElementById('scoreVal').innerText = this.levelIndex;
+        this.showToast(`發現野生「${this.currentLevel.name}」!`);
+    }
+
+    resetProbes() {
+        this.probes.forEach(p => {
+            p.dragging = false;
+            p.x = p.baseX;
+            p.y = p.baseY - 30;
+        });
+        this.bulbOn = false;
+        this.shortCircuit = false;
+    }
+
+    checkAnswer(playerSaysConductive) {
+        if (this.state !== 'PLAY') return;
+        const isCorrect = (playerSaysConductive === this.currentLevel.conductive);
+        
+        if (isCorrect) {
+            this.showToast("✅ 答對了！博士把資料記錄下來了。");
+            this.state = 'ANIMATING';
+            setTimeout(() => {
+                this.levelIndex++;
+                this.loadLevel();
+                this.state = 'PLAY';
+            }, 1500);
+        } else {
+            if (this.currentLevel.conductive) {
+                this.showToast("❌ 哎呀！燈泡明明會亮喔，再試試看！");
+            } else {
+                this.showToast("❌ 哎呀！燈泡沒有亮，表示不導電喔！");
+            }
+        }
+    }
+
+    gameWin() {
+        this.state = 'END';
+        document.getElementById('gameUI').style.display = 'none';
+        document.getElementById('endScreen').classList.remove('hidden');
+    }
+
+    bindInput() {
+        const handleStart = (e) => {
+            if (this.state !== 'PLAY') return;
+            const pos = this.getPos(e);
+            this.probes.forEach(p => {
+                if (Math.hypot(pos.x - p.x, pos.y - p.y) < 40) p.dragging = true;
+            });
+        };
+        const handleMove = (e) => {
+            if (this.state !== 'PLAY') return;
+            const pos = this.getPos(e);
+            this.probes.forEach(p => {
+                if (p.dragging) {
+                    p.x = pos.x;
+                    p.y = pos.y;
+                }
+            });
+        };
+        const handleEnd = () => this.probes.forEach(p => p.dragging = false);
+
+        this.canvas.addEventListener('mousedown', handleStart);
+        this.canvas.addEventListener('mousemove', handleMove);
+        this.canvas.addEventListener('mouseup', handleEnd);
+        this.canvas.addEventListener('touchstart', handleStart, {passive: false});
+        this.canvas.addEventListener('touchmove', (e) => { e.preventDefault(); handleMove(e); }, {passive: false});
+        this.canvas.addEventListener('touchend', handleEnd);
+    }
+
+    getPos(e) {
+        const rect = this.canvas.getBoundingClientRect();
+        const cx = e.touches ? e.touches[0].clientX : e.clientX;
+        const cy = e.touches ? e.touches[0].clientY : e.clientY;
+        return { x: cx - rect.left, y: cy - rect.top };
+    }
+
+    update() {
+        if (this.state !== 'PLAY') return;
+        let probesInWater = 0;
+        this.probes.forEach(p => {
+            if (p.x > this.beaker.x && p.x < this.beaker.x + this.beaker.w &&
+                p.y > this.beaker.y + 50 && p.y < this.beaker.y + this.beaker.h) {
+                probesInWater++;
+            }
+        });
+
+        const dist = Math.hypot(this.probes[0].x - this.probes[1].x, this.probes[0].y - this.probes[1].y);
+        this.shortCircuit = (dist < 20);
+
+        if (this.shortCircuit) this.bulbOn = (Date.now() % 200 < 100);
+        else if (probesInWater === 2 && this.currentLevel && this.currentLevel.conductive) this.bulbOn = true;
+        else this.bulbOn = false;
+    }
+
+    draw() {
+        // Draw Background
+        if (this.bgImage.complete && this.bgImage.naturalWidth !== 0) {
+            // Scale background to cover
+            const scale = Math.max(this.width / this.bgImage.width, this.height / this.bgImage.height);
+            const x = (this.width / 2) - (this.bgImage.width / 2) * scale;
+            const y = (this.height / 2) - (this.bgImage.height / 2) * scale;
+            this.ctx.drawImage(this.bgImage, x, y, this.bgImage.width * scale, this.bgImage.height * scale);
+        } else {
+            // Fallback Background
+            this.ctx.fillStyle = "#E3F2FD";
+            this.ctx.fillRect(0,0,this.width, this.height);
+        }
+
+        // Table
+        this.ctx.fillStyle = "rgba(207, 216, 220, 0.8)";
+        this.ctx.fillRect(0, this.height * 0.8, this.width, this.height * 0.2);
+
+        if (!this.currentLevel) return;
+        this.drawBeaker();
+        this.drawDetector();
+        this.probes.forEach(p => this.drawProbe(p));
+    }
+
+    drawBeaker() {
+        const b = this.beaker;
+        const img = this.images[this.currentLevel.id];
+
+        // If Image Exists and Loaded
+        if (img && img.complete && img.naturalWidth !== 0) {
+            const aspect = img.width / img.height;
+            const drawH = b.h * 0.8;
+            const drawW = drawH * aspect;
+            const drawX = b.x + (b.w - drawW) / 2;
+            const drawY = b.y + (b.h - drawH) / 2;
+            
+            // Draw Spirit Image
+            this.ctx.drawImage(img, drawX, drawY, drawW, drawH);
+            
+            // Draw Name Label under image
+            this.ctx.fillStyle = "#0277BD";
+            this.ctx.font = "bold 20px Noto Sans TC";
+            this.ctx.textAlign = "center";
+            this.ctx.shadowColor = "white";
+            this.ctx.shadowBlur = 4;
+            this.ctx.fillText(this.currentLevel.name, b.x + b.w/2, b.y + b.h + 30);
+            this.ctx.shadowBlur = 0;
+
+        } else {
+            // Fallback Drawing (Placeholder)
+            this.ctx.fillStyle = this.currentLevel.color;
+            this.ctx.beginPath();
+            this.ctx.rect(b.x + 5, b.y + 20, b.w - 10, b.h - 25);
+            this.ctx.fill();
+
+            const cx = b.x + b.w/2;
+            const cy = b.y + b.h/2 + Math.sin(Date.now() * 0.003) * 10;
+            
+            this.ctx.save();
+            this.ctx.translate(cx, cy);
+            this.ctx.fillStyle = "rgba(255,255,255,0.6)";
+            this.ctx.beginPath();
+            this.ctx.arc(0, 0, 40, 0, Math.PI*2);
+            this.ctx.fill();
+            this.ctx.strokeStyle = "rgba(255,255,255,0.8)";
+            this.ctx.lineWidth = 3;
+            this.ctx.stroke();
+            this.ctx.fillStyle = "#333";
+            this.ctx.font = "bold 20px Fredoka";
+            this.ctx.textAlign = "center";
+            this.ctx.fillText(this.currentLevel.face, 0, 5);
+            this.ctx.restore();
+            
+            this.ctx.fillStyle = "#0277BD";
+            this.ctx.font = "bold 16px Noto Sans TC";
+            this.ctx.textAlign = "center";
+            this.ctx.fillText(this.currentLevel.name, b.x + b.w/2, b.y + b.h + 20);
+        }
+
+        // Glass Container Outline (Always draw)
+        this.ctx.strokeStyle = "rgba(255,255,255,0.8)";
+        this.ctx.lineWidth = 5;
+        this.ctx.lineCap = "round";
+        this.ctx.beginPath();
+        this.ctx.moveTo(b.x, b.y);
+        this.ctx.lineTo(b.x, b.y + b.h);
+        this.ctx.quadraticCurveTo(b.x + b.w/2, b.y + b.h + 10, b.x + b.w, b.y + b.h);
+        this.ctx.lineTo(b.x + b.w, b.y);
+        this.ctx.stroke();
+    }
+
+    drawDetector() {
+        const cx = this.width / 2;
+        const cy = this.height * 0.85;
+
+        // Device Body
+        this.ctx.fillStyle = "#37474F";
+        this.ctx.beginPath();
+        this.ctx.roundRect(cx - 60, cy - 40, 120, 80, 10);
+        this.ctx.fill();
+
+        // Bulb Socket
+        this.ctx.fillStyle = "#546E7A";
+        this.ctx.beginPath();
+        this.ctx.arc(cx, cy - 50, 25, 0, Math.PI*2);
+        this.ctx.fill();
+
+        // Bulb
+        if (this.shortCircuit) {
+            this.ctx.fillStyle = this.bulbOn ? "#FF5252" : "#550000"; 
+            if (this.bulbOn) {
+                this.ctx.shadowColor = "#FF5252";
+                this.ctx.shadowBlur = 30;
+            }
+        } else {
+            this.ctx.fillStyle = this.bulbOn ? "#FFEB3B" : "#455A64"; 
+            if (this.bulbOn) {
+                this.ctx.shadowColor = "#FFEB3B";
+                this.ctx.shadowBlur = 40;
+            }
+        }
+        
+        this.ctx.beginPath();
+        this.ctx.arc(cx, cy - 55, 20, 0, Math.PI*2);
+        this.ctx.fill();
+        this.ctx.shadowBlur = 0;
+
+        // Wires
+        this.probes.forEach(p => {
+            this.ctx.beginPath();
+            this.ctx.strokeStyle = p.color;
+            this.ctx.lineWidth = 4;
+            this.ctx.moveTo(p.baseX, p.baseY);
+            this.ctx.bezierCurveTo(p.baseX, p.baseY - 50, p.x, p.y - 50, p.x, p.y);
+            this.ctx.stroke();
+        });
+    }
+
+    drawProbe(p) {
+        this.ctx.save();
+        this.ctx.translate(p.x, p.y);
+        this.ctx.fillStyle = p.color;
+        this.ctx.fillRect(-6, -30, 12, 30);
+        this.ctx.fillStyle = "#B0BEC5";
+        this.ctx.fillRect(-2, 0, 4, 20);
+        if (p.dragging) {
+            this.ctx.strokeStyle = "white";
+            this.ctx.lineWidth = 2;
+            this.ctx.strokeRect(-8, -32, 16, 54);
+        }
+        this.ctx.restore();
+    }
+
+    showToast(msg) {
+        const toast = document.getElementById('toast');
+        toast.innerText = msg;
+        toast.style.opacity = 1;
+        setTimeout(() => toast.style.opacity = 0, 3000);
+    }
+
+    animate() {
+        const now = Date.now();
+        const dt = now - this.lastTime;
+        this.lastTime = now;
+        this.update();
+        this.draw();
+        requestAnimationFrame(this.animate);
+    }
+}
+
+const game = new Game();
+</script>
+</body>
+</html>
